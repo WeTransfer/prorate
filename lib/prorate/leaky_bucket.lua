@@ -35,12 +35,13 @@ local bucket_level = tonumber(redis.call("GET", bucket_level_key)) or 0
 -- immediately overflow the bucket and trigger the throttle, on the first call.
 local last_updated = tonumber(redis.call("GET", last_updated_key)) or now -- use sensible default of 'now' if the key does not exist
 
--- Subtract the number of tokens leaked since last call
+-- Subtract the number of tokens leaked since last call. The bucket cannot leak below 0, so
+-- the time it spent empty must not cancel out the tokens we add next.
 local dt = now - last_updated
-local new_bucket_level = bucket_level - (leak_rate * dt) + fillup
+local leaked_bucket_level = math.max(0, bucket_level - (leak_rate * dt))
 
--- and _then_ and add the tokens we fillup with. Cap the value to be 0 < capacity
-new_bucket_level = math.max(0, math.min(bucket_capacity, new_bucket_level))
+-- and _then_ add the tokens we fillup with. Cap the value to be 0 < capacity
+local new_bucket_level = math.max(0, math.min(bucket_capacity, leaked_bucket_level + fillup))
 
 -- Since we return a floating point number string-formatted even if the bucket is full we
 -- have some loss of precision in the formatting, even if the bucket was actually full.
