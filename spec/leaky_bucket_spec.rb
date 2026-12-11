@@ -31,6 +31,30 @@ describe Prorate::LeakyBucket do
       expect(bucket.state.level).to be_within(0.01).of(0)
     end
 
+    it 'counts the tokens added after the bucket has leaked empty' do
+      bucket = described_class.new(redis: r, redis_key_prefix: bucket_name, leak_rate: 5, bucket_capacity: 10)
+
+      expect(bucket.fillup(1).level).to be_within(0.05).of(1)
+
+      sleep(0.5) # Leaks 2.5 tokens, so the bucket is empty for most of this time
+      expect(bucket.fillup(1).level).to be_within(0.05).of(1)
+
+      sleep(0.5)
+      expect(bucket.fillup(1).level).to be_within(0.05).of(1)
+    end
+
+    it 'fills up when a burst of tokens follows a quiet period' do
+      bucket = described_class.new(redis: r, redis_key_prefix: bucket_name, leak_rate: 5, bucket_capacity: 10)
+
+      bucket.fillup(1)
+      sleep(0.5)
+      bucket.fillup(1)
+      sleep(0.5)
+
+      states = 20.times.map { bucket.fillup(1) }
+      expect(states.last).to be_full
+    end
+
     25.times do |n|
       it "on iteration #{n} accepts the number of tokens and returns the new bucket level" do
         bucket = described_class.new(redis: r, redis_key_prefix: bucket_name, leak_rate: 0.8, bucket_capacity: 2)
